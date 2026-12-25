@@ -25,11 +25,6 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val surfaceHolder: SurfaceHolder = holder
 
-    // Entitas hidup
-    private val cars = mutableListOf<Car>()
-    private val npcs = mutableListOf<Npc>()
-    private var spawnTrafficTimer = 0f
-
     // Sensor, Audio & Haptics
     private val soundEngine = SoundEngine()
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
@@ -49,6 +44,11 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
     // Grid Kota 14x14
     private val gridSize = 14
     private val tiles = Array(gridSize) { x -> Array(gridSize) { y -> GridTile(x, y) } }
+
+    // Entitas hidup
+    private val cars = mutableListOf<Car>()
+    private val npcs = mutableListOf<Npc>()
+    private var spawnTrafficTimer = 0f
 
     // Ukuran dasar tile isometrik
     private val baseTileW = 128f
@@ -97,7 +97,7 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
     }
 
     private fun generateProceduralMap() {
-        // Buat 1-2 kolam/danau acak di tengah map
+        // Buat 2 kolam/danau acak di tengah map
         val lakeCount = 2
         repeat(lakeCount) {
             val cx = Random.nextInt(3, gridSize - 3)
@@ -114,7 +114,7 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
                 }
             }
         }
-        // Buat sedikit jalan awal di pinggir tengah
+        // Buat jalan awal di tengah
         val mid = gridSize / 2
         for (i in 2 until gridSize - 2) {
             if (tiles[i][mid].type == TileType.EMPTY) {
@@ -181,15 +181,6 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
             }
         }
 
-        // Spawn & update mobil di jalanan
-        spawnTrafficTimer += dt
-        if (spawnTrafficTimer >= 1.5f) {
-            spawnTrafficTimer = 0f
-            trySpawnEntities()
-        }
-        updateCars(dt)
-        updateNpcs(dt)
-
         // Siklus pendapatan kota tiap 3 detik
         incomeTimer += dt
         if (incomeTimer >= 3f) {
@@ -200,8 +191,142 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
             }
         }
 
+        // Spawn & update mobil di jalanan serta NPC
+        spawnTrafficTimer += dt
+        if (spawnTrafficTimer >= 1.5f) {
+            spawnTrafficTimer = 0f
+            trySpawnEntities()
+        }
+        updateCars(dt)
+        updateNpcs(dt)
+
         if (floatingTextTimer > 0f) {
             floatingTextTimer = (floatingTextTimer - dt).coerceAtLeast(0f)
+        }
+    }
+
+    private fun getRoadTiles(): List<GridTile> {
+        val list = mutableListOf<GridTile>()
+        for (x in 0 until gridSize) {
+            for (y in 0 until gridSize) {
+                if (tiles[x][y].type == TileType.ROAD) list.add(tiles[x][y])
+            }
+        }
+        return list
+    }
+
+    private fun getWalkableTiles(): List<GridTile> {
+        val list = mutableListOf<GridTile>()
+        for (x in 0 until gridSize) {
+            for (y in 0 until gridSize) {
+                val t = tiles[x][y].type
+                if (t == TileType.ROAD || t == TileType.HOUSE || t == TileType.SHOP || t == TileType.PARK) {
+                    list.add(tiles[x][y])
+                }
+            }
+        }
+        return list
+    }
+
+    private fun trySpawnEntities() {
+        val roads = getRoadTiles()
+        if (roads.isNotEmpty() && cars.size < (roads.size / 2).coerceIn(2, 14)) {
+            val start = roads.random()
+            val carColors = intArrayOf(
+                Color.rgb(255, 80, 90),
+                Color.rgb(80, 210, 255),
+                Color.rgb(255, 215, 70),
+                Color.rgb(240, 240, 245)
+            )
+            cars.add(
+                Car(
+                    gx = start.x.toFloat(),
+                    gy = start.y.toFloat(),
+                    targetX = start.x,
+                    targetY = start.y,
+                    speed = 1.4f + Random.nextFloat() * 0.9f,
+                    color = carColors.random()
+                )
+            )
+        }
+
+        val walkables = getWalkableTiles()
+        if (walkables.isNotEmpty() && npcs.size < (population / 3).coerceIn(4, 24)) {
+            val start = walkables.random()
+            val npcColors = intArrayOf(
+                Color.rgb(255, 190, 120),
+                Color.rgb(120, 255, 180),
+                Color.rgb(255, 140, 210),
+                Color.rgb(220, 220, 255)
+            )
+            npcs.add(
+                Npc(
+                    gx = start.x + Random.nextFloat() * 0.6f - 0.3f,
+                    gy = start.y + Random.nextFloat() * 0.6f - 0.3f,
+                    targetX = start.x.toFloat(),
+                    targetY = start.y.toFloat(),
+                    speed = 0.45f + Random.nextFloat() * 0.3f,
+                    color = npcColors.random()
+                )
+            )
+        }
+    }
+
+    private fun updateCars(dt: Float) {
+        val dirs = arrayOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
+        val iter = cars.iterator()
+        while (iter.hasNext()) {
+            val c = iter.next()
+            val dx = c.targetX - c.gx
+            val dy = c.targetY - c.gy
+            val dist = hypot(dx, dy)
+
+            if (dist < 0.06f) {
+                c.gx = c.targetX.toFloat()
+                c.gy = c.targetY.toFloat()
+                if (tiles[c.targetX][c.targetY].type != TileType.ROAD) {
+                    iter.remove()
+                    continue
+                }
+                val neighbors = dirs.map { (ox, oy) -> (c.targetX + ox) to (c.targetY + oy) }
+                    .filter { (nx, ny) -> nx in 0 until gridSize && ny in 0 until gridSize && tiles[nx][ny].type == TileType.ROAD }
+                if (neighbors.isEmpty()) {
+                    iter.remove()
+                    continue
+                }
+                val next = neighbors.random()
+                c.targetX = next.first
+                c.targetY = next.second
+            } else {
+                val step = (c.speed * dt).coerceAtMost(dist)
+                c.gx += (dx / dist) * step
+                c.gy += (dy / dist) * step
+            }
+        }
+    }
+
+    private fun updateNpcs(dt: Float) {
+        val iter = npcs.iterator()
+        while (iter.hasNext()) {
+            val n = iter.next()
+            val dx = n.targetX - n.gx
+            val dy = n.targetY - n.gy
+            val dist = hypot(dx, dy)
+
+            if (dist < 0.05f) {
+                val walkables = getWalkableTiles()
+                if (walkables.isEmpty()) {
+                    iter.remove()
+                    continue
+                }
+                val next = walkables.random()
+                n.targetX = next.x + Random.nextFloat() * 0.6f - 0.3f
+                n.targetY = next.y + Random.nextFloat() * 0.6f - 0.3f
+            } else {
+                val step = (n.speed * dt).coerceAtMost(dist)
+                n.gx += (dx / dist) * step
+                n.gy += (dy / dist) * step
+            }
         }
     }
 
@@ -225,13 +350,7 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
     }
 
     private fun gridToScreen(gx: Int, gy: Int): PointF {
-        val tw = baseTileW * zoom
-        val th = baseTileH * zoom
-        val parallaxX = -tiltX * 14f
-        val parallaxY = -tiltY * 10f
-        val sx = camX + parallaxX + (gx - gy) * (tw / 2f)
-        val sy = camY + parallaxY + (gx + gy) * (th / 2f)
-        return PointF(sx, sy)
+        return gridToScreenFloat(gx.toFloat(), gy.toFloat())
     }
 
     private fun gridToScreenFloat(gx: Float, gy: Float): PointF {
@@ -243,7 +362,6 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
         val sy = camY + parallaxY + (gx + gy) * (th / 2f)
         return PointF(sx, sy)
     }
-
 
     private fun screenToGrid(sx: Float, sy: Float): Pair<Int, Int>? {
         val tw = baseTileW * zoom
@@ -331,14 +449,22 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
                 }
             }
 
-                        // Render Mobil
+            // Render Mobil
             paint.style = Paint.Style.FILL
             for (c in cars) {
                 val pos = gridToScreenFloat(c.gx, c.gy)
                 val w = 18f * zoom
                 val h = 10f * zoom
                 paint.color = c.color
-                canvas.drawRoundRect(pos.x - w / 2f, pos.y - h - 4f * zoom, pos.x + w / 2f, pos.y - 2f * zoom, 4f * zoom, 4f * zoom, paint)
+                canvas.drawRoundRect(
+                    pos.x - w / 2f,
+                    pos.y - h - 4f * zoom,
+                    pos.x + w / 2f,
+                    pos.y - 2f * zoom,
+                    4f * zoom,
+                    4f * zoom,
+                    paint
+                )
                 paint.color = Color.argb(180, 255, 255, 200)
                 canvas.drawCircle(pos.x + w * 0.3f, pos.y - h * 0.7f, 2.5f * zoom, paint)
             }
@@ -349,7 +475,6 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
                 paint.color = n.color
                 canvas.drawCircle(pos.x, pos.y - 6f * zoom, 4.5f * zoom, paint)
             }
-
 
             // HUD Atas
             paint.style = Paint.Style.FILL
@@ -407,8 +532,6 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
             surfaceHolder.unlockCanvasAndPost(canvas)
         }
     }
-
-
 
     private fun handleTileTap(gx: Int, gy: Int) {
         val tile = tiles[gx][gy]
@@ -516,7 +639,7 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
-        fun resume() {
+    fun resume() {
         isPlaying = true
         soundEngine.startBgm()
         accelerometer?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
@@ -532,5 +655,4 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
             thread?.join()
         } catch (_: InterruptedException) {}
     }
-
 }
