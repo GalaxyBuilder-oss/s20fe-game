@@ -25,6 +25,11 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val surfaceHolder: SurfaceHolder = holder
 
+    // Entitas hidup
+    private val cars = mutableListOf<Car>()
+    private val npcs = mutableListOf<Npc>()
+    private var spawnTrafficTimer = 0f
+
     // Sensor, Audio & Haptics
     private val soundEngine = SoundEngine()
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
@@ -176,6 +181,15 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
             }
         }
 
+        // Spawn & update mobil di jalanan
+        spawnTrafficTimer += dt
+        if (spawnTrafficTimer >= 1.5f) {
+            spawnTrafficTimer = 0f
+            trySpawnEntities()
+        }
+        updateCars(dt)
+        updateNpcs(dt)
+
         // Siklus pendapatan kota tiap 3 detik
         incomeTimer += dt
         if (incomeTimer >= 3f) {
@@ -219,6 +233,17 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
         val sy = camY + parallaxY + (gx + gy) * (th / 2f)
         return PointF(sx, sy)
     }
+
+    private fun gridToScreenFloat(gx: Float, gy: Float): PointF {
+        val tw = baseTileW * zoom
+        val th = baseTileH * zoom
+        val parallaxX = -tiltX * 14f
+        val parallaxY = -tiltY * 10f
+        val sx = camX + parallaxX + (gx - gy) * (tw / 2f)
+        val sy = camY + parallaxY + (gx + gy) * (th / 2f)
+        return PointF(sx, sy)
+    }
+
 
     private fun screenToGrid(sx: Float, sy: Float): Pair<Int, Int>? {
         val tw = baseTileW * zoom
@@ -306,6 +331,26 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
                 }
             }
 
+                        // Render Mobil
+            paint.style = Paint.Style.FILL
+            for (c in cars) {
+                val pos = gridToScreenFloat(c.gx, c.gy)
+                val w = 18f * zoom
+                val h = 10f * zoom
+                paint.color = c.color
+                canvas.drawRoundRect(pos.x - w / 2f, pos.y - h - 4f * zoom, pos.x + w / 2f, pos.y - 2f * zoom, 4f * zoom, 4f * zoom, paint)
+                paint.color = Color.argb(180, 255, 255, 200)
+                canvas.drawCircle(pos.x + w * 0.3f, pos.y - h * 0.7f, 2.5f * zoom, paint)
+            }
+
+            // Render NPC / Warga
+            for (n in npcs) {
+                val pos = gridToScreenFloat(n.gx, n.gy)
+                paint.color = n.color
+                canvas.drawCircle(pos.x, pos.y - 6f * zoom, 4.5f * zoom, paint)
+            }
+
+
             // HUD Atas
             paint.style = Paint.Style.FILL
             paint.color = Color.argb(190, 12, 16, 22)
@@ -362,6 +407,8 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
             surfaceHolder.unlockCanvasAndPost(canvas)
         }
     }
+
+
 
     private fun handleTileTap(gx: Int, gy: Int) {
         val tile = tiles[gx][gy]
@@ -469,8 +516,9 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
-    fun resume() {
+        fun resume() {
         isPlaying = true
+        soundEngine.startBgm()
         accelerometer?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         thread = Thread(this)
         thread?.start()
@@ -478,9 +526,11 @@ class GameView(context: Context) : SurfaceView(context), Runnable, SensorEventLi
 
     fun pause() {
         isPlaying = false
+        soundEngine.stopBgm()
         sensorManager.unregisterListener(this)
         try {
             thread?.join()
         } catch (_: InterruptedException) {}
     }
+
 }

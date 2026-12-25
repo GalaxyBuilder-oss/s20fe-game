@@ -36,3 +36,21 @@ data class GridTile(
     var type: TileType = TileType.EMPTY,
     var buildAnim: Float = 1f // 0 -> 1 animasi tumbuh saat dibangun
 )
+
+data class Car(
+    var gx: Float,
+    var gy: Float,
+    var targetX: Int,
+    var targetY: Int,
+    var speed: Float,
+    val color: Int
+)
+
+data class Npc(
+    var gx: Float,
+    var gy: Float,
+    var targetX: Float,
+    var targetY: Float,
+    var speed: Float,
+    val color: Int
+)
